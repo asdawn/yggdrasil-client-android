@@ -1,0 +1,11 @@
+/.godot/
+/local-project/
+/out/
+*.keystore
+*.jks
+*.apk
+*.aab
+__pycache__/
+*.pyc
+.env
+.idea/
