@@ -221,7 +221,17 @@ def check_potion_layout(project):
     print("OK: 2 potion shortcuts, 3 fixed touch rows")
 
 
+def check_combat_api(project):
+    # A previous 3D checkout may still have ground_skill but lack pin state.
+    field = (project/"ui/field_mouse.gd").read_text(encoding="utf-8")
+    required = ("func pin_left(", "func ground_skill(", "var pin_origin ", "var bound ")
+    missing = [symbol.strip() for symbol in required if symbol not in field]
+    if missing:
+        raise ValueError("Update the sibling 3D client, missing combat API: " + ", ".join(missing))
+
+
 def validate(project):
+    check_combat_api(project)
     check_touch_layout(project)
     check_potion_layout(project)
     for name in ("field_hud.gd", "potion_picker.gd", "field_chart.gd", "journey.gd",

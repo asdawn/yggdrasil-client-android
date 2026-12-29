@@ -14,6 +14,7 @@ var armed := false
 var expires := 0
 var aim_world: Array = []
 var aim_slot := 0
+var return_ready := false
 var target := Vector2(-1, -1)
 var paint := Control.new()
 var face := SystemFont.new()
@@ -52,7 +53,10 @@ func layout_buttons() -> void:
 func world_key() -> Array:
 	# A portal or a change of floor can keep the same character session.
 	var s = game.shell
-	return [s.live_cid, s.live_scene, s.map_view.map_key, s.floor_id, s.map_view.maze_floor]
+	# Do not let an aim begun on one pin return to its replacement.
+	var f = s.field_mouse
+	var pin: int = f.pin_origin if f.bound == 5 and f.pin_left(s) else 0
+	return [s.live_cid, s.live_scene, s.map_view.map_key, s.floor_id, s.map_view.maze_floor, pin]
 
 func refresh() -> void:
 	var allowed: bool = (game.active and game.shell.hp > 0 and not game.journey.modal()
@@ -60,6 +64,10 @@ func refresh() -> void:
 	if not allowed or (armed and (Time.get_ticks_msec() >= expires
 			or world_key() != aim_world or game.shell.field_mouse.bound != aim_slot)):
 		reset()
+	var has_pin: bool = allowed and game.shell.field_mouse.ground_skill(game.shell) == 9005
+	if return_ready != has_pin:
+		return_ready = has_pin
+		paint.queue_redraw()
 	visible = allowed
 
 func reset() -> void:
@@ -95,7 +103,10 @@ func press(point: Vector2) -> bool:
 			expires = Time.get_ticks_msec() + TIMEOUT_MS
 			game.pointer = target
 			paint.queue_redraw()
-			game.view.message("拖动瞄准，松手施放。滑回技能键取消")
+			if return_ready:
+				game.view.message("松在空地返回星钉，松在怪物上攻击。滑回取消")
+			else:
+				game.view.message("拖动瞄准，松手施放。滑回技能键取消")
 		"交互":
 			reset()
 			game.journey.interact()
@@ -129,6 +140,9 @@ func draw_buttons() -> void:
 		var aiming: bool = armed and button[2] == "技能"
 		var rim := Color("91e9ff") if aiming else Color("d7bc85")
 		var label: String = "取消" if aiming else button[2]
+		if return_ready and button[2] == "技能" and not aiming:
+			label = "返身"
+			rim = Color("93ebff")
 		paint.draw_circle(center, radius, Color("0b101bdc"), true, -1.0, true)
 		paint.draw_arc(center, radius - 2, 0, TAU, 64, rim, 2.0, true)
 		paint.draw_arc(center, radius - 7, -2.6, 0.15, 36, Color(rim, .55), 1.5, true)
