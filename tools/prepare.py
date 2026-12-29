@@ -25,9 +25,54 @@ def mobile_paths(project):
     # Replace desktop paths only in the generated copy. Godot's resource
     # loader resolves imported models, textures and audio in a mobile PCK.
     adapt(project/"field_hud.gd",
+          ('Esc · 系统菜单', '返回键 · 系统菜单'),
+          ('右键查看各档数量', '长按查看各档数量'),
+          ('左键使用此药    右键选择大小', '轻触用药    长按选档'),
           ('"左键  "+basic,"右键  "+skill', '"点按  "+basic,"技能  "+skill'),
           ('"左键普攻   右键"+f.skill_name(last_job)', '"点怪普攻   技能 · "+f.skill_name(last_job)'),
           ('"AQUA %d   ·   Esc 菜单"', '"AQUA %d   ·   返回键菜单"'))
+    adapt(project/"potion_picker.gd",
+          # Keep the bottom edge above the shortcuts and enlarge each row.
+          ('position=Vector2(161,455)', 'position=Vector2(161,397)'),
+          ('size=Vector2(264,174)', 'size=Vector2(264,232)'),
+          ('Rect2(8,32+40*index,248,36)', 'Rect2(8,36+56*index,248,52)'),
+          *((f'p+Vector2({x},24)', f'p+Vector2({x},32)') for x in (5, 24, 112, 165)),
+          ('Vector2(10,166)', 'Vector2(10,220)'),
+          ('◆ 快捷栏首选    左键用一瓶    右键收起', '◆ 快捷首选    点按使用    返回收起'))
+    adapt(project/"journey.gd",
+          ('起可绑定右键', '起可绑定技能键'),
+          ('抵达后右击图纸', '抵达后在行囊点挖掘'),
+          ('抵达后左键点一只', '抵达后点一只'),
+          ('到达后左键点怪', '到达后点怪'))
+    adapt(project/"field_chart.gd",
+          ('藏宝点 · 右键使用图纸', '藏宝点 · 在行囊中使用图纸'),
+          ('抵达后左键点怪', '抵达后点怪'),
+          ('鼠标左键', '点按地图'),
+          ('点击标题或按 Esc 收起', '点标题或按返回键收起'),
+          ('按住 Ctrl 可步行前往营地', '点营地标记前往营地'))
+    adapt(project/"online.gd", ('右键沿线穿行', '技能键选点穿行'))
+    adapt(project/"ui/satchel.gd",
+          ('"可绑定右键"', '"可绑定技能键"'),
+          ('Lv.%d 可绑定右键', 'Lv.%d 可绑定技能键'),
+          ('右击宝石可直接强化', '选中宝石后点强化'),
+          ('按住左键拖动旋转 · 双击复位', '拖动旋转 · 点复位按钮'),
+          ('左键切换到', '点按切换到'),
+          ('到达后右键挖掘', '到达后点挖掘'),
+          ('右键兑换 1000 AQUA', '选中后点兑换 1000 AQUA'),
+          ('"右键挖掘"', '"挖掘"'),
+          ('抵达后右键挖掘', '抵达后在行囊点挖掘'),
+          ('右击使用', '选中后点使用'),
+          ('右击兑换', '选中后点兑换'),
+          ('右击取回行囊', '选中后点取回'),
+          ('右击直接取回', '选中后点取回'),
+          ('右击寻路，抵达坐标后再右击挖掘', '点寻路，抵达坐标后再点挖掘'),
+          ('右击选择装备', '点宝石强化选择装备'),
+          ('"右击卸下"', '"选中后点卸下"'),
+          ('右击卸下，需留出行囊空间', '点卸下，需留出行囊空间'),
+          ('已穿戴，右击上方装备卸下', '选上方装备后点卸下'),
+          ('在行囊中右击装备穿戴', '在行囊选装备后点穿戴'),
+          ('拖动人物旋转，双击复位', '拖动人物旋转，点复位按钮'),
+          ('拖到上方穿戴，右击已穿装备卸下', '拖到上方穿戴，选已穿装备后点卸下'))
     for item in ("assets/library.gd", "assets/catalog.json", "assets/actors.json",
                  "soundscape.gd", "lab/lion_road_view.gd", "verify.gd"):
         path = project / item
@@ -120,8 +165,6 @@ def check_touch_layout(project):
     margin = float(re.search(r'SAFE_MARGIN := ([\d.]+)', source)[1])
     hud = (project/"field_hud.gd").read_text(encoding="utf-8")
     limit = int(re.search(r'point\.y>=(\d+) and \(point\.x<', hud)[1])
-    if any(hint in hud for hint in ("左键", "右键", "Esc 菜单")):
-        raise ValueError("Desktop controls in Android combat HUD")
     for index, (x, y, r, label) in enumerate(circles):
         if y + r + margin > limit or r < 40:
             raise ValueError(f"Touch target too small or covers the orb: {label}")
@@ -145,8 +188,32 @@ def check_touch_layout(project):
     print(f"OK: {len(circles)} touch targets, {len(screens)} static safe-area cases")
 
 
+def check_potion_layout(project):
+    hud = (project/"field_hud.gd").read_text(encoding="utf-8")
+    picker = (project/"potion_picker.gd").read_text(encoding="utf-8")
+    x, y = map(int, re.search(r"position=Vector2\((\d+),(\d+)\)", picker).groups())
+    width, height = map(int, re.search(r"size=Vector2\((\d+),(\d+)\)", picker).groups())
+    row = re.search(r"Rect2\((\d+),(\d+)\+(\d+)\*index,(\d+),(\d+)\)", picker)
+    left, top, step, w, h = map(int, row.groups())
+    if (x + width > 1280 or y + height > 720 or left + w > width or
+            top + 2*step + h > height-24 or step < h+4 or min(w, h) < 48):
+        raise ValueError("Potion rows overlap, clip or are too small")
+    for title in ("生命药", "法力药"):
+        tile = re.search(r'"'+title+r'":Rect2\((\d+),(\d+),(\d+),(\d+)\)', hud)
+        tx, ty, tw, th = map(int, tile.groups())
+        if y + height > ty or min(tw, th) < 48 or tx + tw > 1280 or ty + th > 720:
+            raise ValueError(f"Unsafe potion shortcut: {title}")
+    print("OK: 2 potion shortcuts, 3 fixed touch rows")
+
+
 def validate(project):
     check_touch_layout(project)
+    check_potion_layout(project)
+    for name in ("field_hud.gd", "potion_picker.gd", "field_chart.gd", "journey.gd",
+                 "online.gd", "ui/satchel.gd"):
+        text = (project/name).read_text(encoding="utf-8")
+        if any(hint in text for hint in ("左键", "右键", "右击", "按 Esc", "Esc 菜单", "按住 Ctrl")):
+            raise ValueError(f"Desktop controls in Android hints: {name}")
     required = {"scenes/Main.tscn", "online.gd", "mobile/start.gd", "mobile/actions.gd",
                 "maps/royalia.txt", "maps/royalia.json", "maps/encounters.json",
                 "settings/items.toml", "art/audio/royalia.ogg", "ui/entrance.gd"}

@@ -46,7 +46,7 @@ func layout_buttons() -> void:
 	paint.position = (bounds.end - corner - Vector2.ONE * SAFE_MARGIN).min(Vector2.ZERO)
 
 func refresh() -> void:
-	var allowed: bool = game.active and not game.journey.modal() and not game.view.wardrobe.panel.visible
+	var allowed: bool = game.active and not game.journey.modal() and not game.view.wardrobe.panel.visible and not game.journey.hud.picker.visible
 	if not allowed or (armed and Time.get_ticks_msec() >= expires):
 		reset()
 	visible = allowed
