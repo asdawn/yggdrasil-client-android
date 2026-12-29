@@ -12,6 +12,9 @@ const TIMEOUT_MS := 6000
 var game
 var armed := false
 var expires := 0
+var aim_world: Array = []
+var aim_slot := 0
+var target := Vector2(-1, -1)
 var paint := Control.new()
 var face := SystemFont.new()
 
@@ -28,6 +31,7 @@ func setup(owner_game) -> void:
 	layout_buttons()
 
 func layout_buttons() -> void:
+	reset()
 	# Safe-area pixels include any black bars. Work in the same logical
 	# coordinates as the mouse hit tests and translate the entire cluster.
 	var viewport := get_viewport()
@@ -45,49 +49,80 @@ func layout_buttons() -> void:
 		corner = corner.max(center + Vector2.ONE * radius)
 	paint.position = (bounds.end - corner - Vector2.ONE * SAFE_MARGIN).min(Vector2.ZERO)
 
+func world_key() -> Array:
+	# A portal or a change of floor can keep the same character session.
+	var s = game.shell
+	return [s.live_cid, s.live_scene, s.map_view.map_key, s.floor_id, s.map_view.maze_floor]
+
 func refresh() -> void:
-	var allowed: bool = game.active and not game.journey.modal() and not game.view.wardrobe.panel.visible and not game.journey.hud.picker.visible
-	if not allowed or (armed and Time.get_ticks_msec() >= expires):
+	var allowed: bool = (game.active and game.shell.hp > 0 and not game.journey.modal()
+			and not game.view.wardrobe.panel.visible and not game.journey.hud.picker.visible)
+	if not allowed or (armed and (Time.get_ticks_msec() >= expires
+			or world_key() != aim_world or game.shell.field_mouse.bound != aim_slot)):
 		reset()
 	visible = allowed
 
 func reset() -> void:
 	if armed:
 		armed = false
+		target = Vector2(-1, -1)
+		game.pointer = target
 		paint.queue_redraw()
+
+func button_at(point: Vector2) -> String:
+	var local_point := point - paint.position
+	for button in BUTTONS:
+		if local_point.distance_to(button[0]) <= button[1]:
+			return button[2]
+	return ""
 
 func press(point: Vector2) -> bool:
 	# A menu or timeout may have changed since the last rendered frame.
 	refresh()
 	if not visible:
 		return false
-	var local_point := point - paint.position
-	for button in BUTTONS:
-		if local_point.distance_to(button[0]) > button[1]:
-			continue
-		match button[2]:
-			"普攻":
+	match button_at(point):
+		"普攻":
+			reset()
+			game.shell._server_attack()
+		"技能":
+			if armed:
 				reset()
-				game.shell._server_attack()
-			"技能":
-				armed = not armed
-				expires = Time.get_ticks_msec() + TIMEOUT_MS
-				paint.queue_redraw()
-				if armed:
-					game.view.message("点选目标或地面施放技能")
-			"交互":
-				reset()
-				game.journey.interact()
-		return true
-	return false
+				return true
+			armed = true
+			aim_world = world_key()
+			aim_slot = game.shell.field_mouse.bound
+			expires = Time.get_ticks_msec() + TIMEOUT_MS
+			game.pointer = target
+			paint.queue_redraw()
+			game.view.message("拖动瞄准，松手施放。滑回技能键取消")
+		"交互":
+			reset()
+			game.journey.interact()
+		_:
+			return false
+	return true
 
-func consume(point: Vector2) -> bool:
-	if not armed:
+func can_target(point: Vector2) -> bool:
+	refresh()
+	if not armed or not get_viewport().get_visible_rect().has_point(point):
 		return false
-	reset()
-	return visible and not game.journey.hud.captures(point) and not game.view.wardrobe.captures(point)
+	var chart = game.journey.chart
+	return (button_at(point).is_empty() and not game.journey.hud.captures(point)
+			and not game.view.wardrobe.captures(point) and not game.view.wardrobe.options.get_popup().visible
+			and not (chart.visible and chart.get_rect().has_point(point)) and game.journey.loot.hit(point) < 0)
+
+func preview(point: Vector2) -> void:
+	# The shared 3D stage uses this logical point for target and landing previews.
+	target = point if can_target(point) else Vector2(-1, -1)
+	game.pointer = target
+	paint.queue_redraw()
 
 func draw_buttons() -> void:
+	if armed and target.x >= 0:
+		var reticle := target - paint.position
+		paint.draw_arc(reticle, 32, 0, TAU, 48, Color("061415"), 5.0, true)
+		paint.draw_arc(reticle, 32, 0, TAU, 48, Color("91e9ff"), 2.0, true)
 	for button in BUTTONS:
 		var center: Vector2 = button[0]
 		var radius: float = button[1]

@@ -50,7 +50,22 @@ def mobile_paths(project):
           ('鼠标左键', '点按地图'),
           ('点击标题或按 Esc 收起', '点标题或按返回键收起'),
           ('按住 Ctrl 可步行前往营地', '点营地标记前往营地'))
-    adapt(project/"online.gd", ('右键沿线穿行', '技能键选点穿行'))
+    adapt(project/"online.gd", ('右键沿线穿行', '瞄准后松手穿行'))
+    adapt(project/"shell.gd", ('点击技能格绑定右键', '点技能格绑定技能键'))
+    adapt(project/"ui/field_pages.gd",
+          ('左键普攻    右键「%s」', '点怪普攻    技能键「%s」'),
+          ('左键点怪持续普攻', '点怪持续普攻'),
+          ('右键施放已绑定的技能。', '从技能键拖动瞄准，松手施放。'),
+          ('绑定右键', '绑定技能键'),
+          ('右键点敌', '技能键选敌'))
+    # Several classes share these descriptions, including both ground dashes.
+    skills = project/"ui/field_mouse.gd"
+    text = skills.read_text(encoding="utf-8")
+    for old, new in (('右键点敌', '技能键选敌'), ('右键点空地', '技能键选空地'),
+                     ('右键已绑定', '技能键已绑定'), ('右键 3 格内空地', '技能键选 3 格内空地'),
+                     ('右键点击怪物施放', '技能键选怪施放')):
+        text = text.replace(old, new)
+    skills.write_text(text, encoding="utf-8", newline="\n")
     adapt(project/"ui/satchel.gd",
           ('"可绑定右键"', '"可绑定技能键"'),
           ('Lv.%d 可绑定右键', 'Lv.%d 可绑定技能键'),
@@ -210,7 +225,7 @@ def validate(project):
     check_touch_layout(project)
     check_potion_layout(project)
     for name in ("field_hud.gd", "potion_picker.gd", "field_chart.gd", "journey.gd",
-                 "online.gd", "ui/satchel.gd"):
+                 "online.gd", "ui/satchel.gd", "shell.gd", "ui/field_mouse.gd", "ui/field_pages.gd"):
         text = (project/name).read_text(encoding="utf-8")
         if any(hint in text for hint in ("左键", "右键", "右击", "按 Esc", "Esc 菜单", "按住 Ctrl")):
             raise ValueError(f"Desktop controls in Android hints: {name}")

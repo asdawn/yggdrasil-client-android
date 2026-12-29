@@ -13,8 +13,9 @@ var last_touch := Vector2.ZERO
 var last_address := ""
 var potion_title := ""
 var potion_since := 0
-var potion_owner := 0
-var potion_scene := 0
+var potion_world: Array = []
+var skill_touch := false
+var aim_started := false
 
 func _ready() -> void:
 	super()
@@ -96,15 +97,27 @@ func _input(event: InputEvent) -> void:
 			if active and begin_potion(event.position):
 				return
 			if mobile_actions.press(event.position):
+				skill_touch = mobile_actions.armed
+				aim_started = false
 				return
-			button_held = MOUSE_BUTTON_RIGHT if mobile_actions.consume(event.position) else MOUSE_BUTTON_LEFT
+			if mobile_actions.armed:
+				skill_touch = true
+				aim_started = true
+				mobile_actions.preview(event.position)
+				return
+			button_held = MOUSE_BUTTON_LEFT
 			move_pointer(event.position, false)
 			click_pointer(event.position, true, false)
 		return
 	if event is InputEventScreenDrag:
 		get_viewport().set_input_as_handled()
 		if event.index == touch_id:
-			if not potion_title.is_empty():
+			if skill_touch:
+				last_touch = event.position
+				if mobile_actions.button_at(last_touch) != "技能":
+					aim_started = true
+				mobile_actions.preview(last_touch)
+			elif not potion_title.is_empty():
 				last_touch = event.position
 				update_potion(last_touch, false)
 			elif button_held != MOUSE_BUTTON_NONE:
@@ -135,13 +148,12 @@ func begin_potion(point: Vector2) -> bool:
 	if shell.hp > 0 and not shell.collecting_people:
 		potion_title = title
 		potion_since = Time.get_ticks_msec()
-		potion_owner = shell.live_cid
-		potion_scene = shell.live_scene
+		potion_world = mobile_actions.world_key()
 	return true
 
 func update_potion(point: Vector2, released: bool) -> void:
 	if potion_at(point) != potion_title or shell.hp <= 0 or shell.collecting_people \
-			or shell.live_cid != potion_owner or shell.live_scene != potion_scene:
+			or mobile_actions.world_key() != potion_world:
 		potion_title = ""
 		return
 	var held := Time.get_ticks_msec() - potion_since >= POTION_HOLD_MS
@@ -180,6 +192,24 @@ func click_pointer(point: Vector2, down: bool, cancelled: bool) -> void:
 	get_viewport().push_input(mouse, true)
 
 func release_pointer(point: Vector2, cancelled: bool) -> void:
+	if skill_touch:
+		skill_touch = false
+		# A tap on the skill key leaves the next touch armed. Moving back
+		# to the key after aiming cancels, even when the finger lifts there.
+		var keep := not cancelled and not aim_started and mobile_actions.button_at(point) == "技能"
+		var cast := not cancelled and aim_started and mobile_actions.can_target(point)
+		aim_started = false
+		if not keep:
+			mobile_actions.reset()
+		if cast:
+			button_held = MOUSE_BUTTON_RIGHT
+			move_pointer(point, false)
+			click_pointer(point, true, false)
+			click_pointer(point, false, false)
+			button_held = MOUSE_BUTTON_NONE
+			pointer = Vector2(-1, -1)
+		touch_id = -1
+		return
 	if cancelled:
 		potion_title = ""
 	elif not potion_title.is_empty():
