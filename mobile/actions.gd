@@ -3,10 +3,11 @@ extends CanvasLayer
 # Layout uses the shared 1280 × 720 canvas. Leave the bottom HUD, the
 # party list and the minimap clear. All actions use the live PC handlers.
 const BUTTONS := [
-	[Vector2(1200, 562), 49.0, "普攻"],
-	[Vector2(1095, 545), 42.0, "技能"],
-	[Vector2(1196, 453), 39.0, "交互"]
+	[Vector2(1200, 510), 49.0, "普攻"],
+	[Vector2(1090, 512), 43.0, "技能"],
+	[Vector2(1200, 402), 41.0, "交互"]
 ]
+const SAFE_MARGIN := 16.0
 const TIMEOUT_MS := 6000
 var game
 var armed := false
@@ -23,6 +24,26 @@ func setup(owner_game) -> void:
 	paint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	paint.draw.connect(draw_buttons)
 	visible = false
+	get_viewport().size_changed.connect(layout_buttons)
+	layout_buttons()
+
+func layout_buttons() -> void:
+	# Safe-area pixels include any black bars. Work in the same logical
+	# coordinates as the mouse hit tests and translate the entire cluster.
+	var viewport := get_viewport()
+	var bounds := viewport.get_visible_rect()
+	var pixels := Rect2(DisplayServer.get_display_safe_area())
+	if pixels.has_area():
+		var logical := viewport.get_screen_transform().affine_inverse() * pixels
+		var clipped := bounds.intersection(logical)
+		if clipped.has_area():
+			bounds = clipped
+	var corner := Vector2.ZERO
+	for button in BUTTONS:
+		var center: Vector2 = button[0]
+		var radius: float = button[1]
+		corner = corner.max(center + Vector2.ONE * radius)
+	paint.position = (bounds.end - corner - Vector2.ONE * SAFE_MARGIN).min(Vector2.ZERO)
 
 func refresh() -> void:
 	var allowed: bool = game.active and not game.journey.modal() and not game.view.wardrobe.panel.visible
@@ -36,10 +57,13 @@ func reset() -> void:
 		paint.queue_redraw()
 
 func press(point: Vector2) -> bool:
+	# A menu or timeout may have changed since the last rendered frame.
+	refresh()
 	if not visible:
 		return false
+	var local_point := point - paint.position
 	for button in BUTTONS:
-		if point.distance_to(button[0]) > button[1]:
+		if local_point.distance_to(button[0]) > button[1]:
 			continue
 		match button[2]:
 			"普攻":

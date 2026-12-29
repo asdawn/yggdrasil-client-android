@@ -40,6 +40,10 @@ func _process(delta: float) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if touch_id >= 0:
+			release_pointer(last_touch, true)
+			mobile_actions.reset()
+			return
 		var focus := get_viewport().gui_get_focus_owner()
 		if focus is LineEdit:
 			focus.release_focus()
@@ -54,6 +58,9 @@ func _notification(what: int) -> void:
 		if touch_id >= 0:
 			release_pointer(last_touch, true)
 		mobile_actions.reset()
+	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		if is_node_ready() and mobile_actions.is_inside_tree():
+			mobile_actions.layout_buttons.call_deferred()
 
 func send_key(code: Key) -> void:
 	for down in [true, false]:
@@ -68,6 +75,8 @@ func _input(event: InputEvent) -> void:
 		if event.index == touch_id and (event.canceled or not event.pressed):
 			release_pointer(event.position, event.canceled)
 		elif event.pressed and not event.canceled and touch_id < 0:
+			if not get_viewport().get_visible_rect().has_point(event.position):
+				return
 			touch_id = event.index
 			if mobile_actions.press(event.position):
 				return
@@ -108,6 +117,10 @@ func click_pointer(point: Vector2, down: bool, cancelled: bool) -> void:
 	get_viewport().push_input(mouse, true)
 
 func release_pointer(point: Vector2, cancelled: bool) -> void:
+	# Cancel the GUI drag before sending mouse-up. A background transition
+	# must not equip an item over the last slot touched by the player.
+	if cancelled and get_viewport().gui_is_dragging():
+		get_viewport().gui_cancel_drag()
 	if button_held != MOUSE_BUTTON_NONE:
 		click_pointer(point, false, cancelled)
 	touch_id = -1

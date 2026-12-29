@@ -1,6 +1,7 @@
 """Prepare editable Godot source only. No engine, compiler, SDK, or signing."""
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -23,6 +24,10 @@ def adapt(path, *changes):
 def mobile_paths(project):
     # Replace desktop paths only in the generated copy. Godot's resource
     # loader resolves imported models, textures and audio in a mobile PCK.
+    adapt(project/"field_hud.gd",
+          ('"左键  "+basic,"右键  "+skill', '"点按  "+basic,"技能  "+skill'),
+          ('"左键普攻   右键"+f.skill_name(last_job)', '"点怪普攻   技能 · "+f.skill_name(last_job)'),
+          ('"AQUA %d   ·   Esc 菜单"', '"AQUA %d   ·   返回键菜单"'))
     for item in ("assets/library.gd", "assets/catalog.json", "assets/actors.json",
                  "soundscape.gd", "lab/lion_road_view.gd", "verify.gd"):
         path = project / item
@@ -105,7 +110,43 @@ window/handheld/orientation=0'''),
     validate(project)
 
 
+def check_touch_layout(project):
+    """Check the actual button data against the shared HUD without Godot."""
+    source = (project/"mobile/actions.gd").read_text(encoding="utf-8")
+    rows = re.findall(r'\[Vector2\((\d+), (\d+)\), ([\d.]+), "([^"]+)"\]', source)
+    if sorted(row[3] for row in rows) != sorted(("普攻", "交互", "技能")):
+        raise ValueError("Missing touch actions")
+    circles = [(float(x), float(y), float(r), name) for x, y, r, name in rows]
+    margin = float(re.search(r'SAFE_MARGIN := ([\d.]+)', source)[1])
+    hud = (project/"field_hud.gd").read_text(encoding="utf-8")
+    limit = int(re.search(r'point\.y>=(\d+) and \(point\.x<', hud)[1])
+    if any(hint in hud for hint in ("左键", "右键", "Esc 菜单")):
+        raise ValueError("Desktop controls in Android combat HUD")
+    for index, (x, y, r, label) in enumerate(circles):
+        if y + r + margin > limit or r < 40:
+            raise ValueError(f"Touch target too small or covers the orb: {label}")
+        for xx, yy, rr, other in circles[:index]:
+            if math.hypot(x-xx, y-yy) < r+rr+8:
+                raise ValueError(f"Touch targets too close: {label}, {other}")
+    # Width, height, left/top/right/bottom screen insets, in device pixels.
+    screens = [(1280, 720, 0, 0, 0, 0), (1920, 1080, 0, 0, 140, 0),
+               (2340, 1080, 110, 0, 0, 72), (2560, 1080, 0, 0, 140, 56),
+               (2048, 1536, 0, 80, 0, 90), (1280, 720, 0, 0, 80, 175)]
+    for width, height, left, top, right, bottom in screens:
+        scale = min(width/1280, height/720)
+        ox, oy = (width-1280*scale)/2, (height-720*scale)/2
+        dx = min(0, (width-right-ox)/scale - max(x+r for x, _, r, _ in circles) - margin)
+        dy = min(0, (height-bottom-oy)/scale - max(y+r for _, y, r, _ in circles) - margin)
+        for x, y, r, label in circles:
+            px, py = ox+(x+dx)*scale, oy+(y+dy)*scale
+            padding = (r+margin)*scale
+            if min(px-left, py-top, width-right-px, height-bottom-py) + 1e-6 < padding:
+                raise ValueError(f"Unsafe touch position: {label}, {width}x{height}")
+    print(f"OK: {len(circles)} touch targets, {len(screens)} static safe-area cases")
+
+
 def validate(project):
+    check_touch_layout(project)
     required = {"scenes/Main.tscn", "online.gd", "mobile/start.gd", "mobile/actions.gd",
                 "maps/royalia.txt", "maps/royalia.json", "maps/encounters.json",
                 "settings/items.toml", "art/audio/royalia.ogg", "ui/entrance.gd"}
