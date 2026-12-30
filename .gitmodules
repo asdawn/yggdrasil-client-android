@@ -1,0 +1,8 @@
+[submodule "shared/yggdrasil"]
+	path = shared/yggdrasil
+	url = https://github.com/asdawn/yggdrasil-next.git
+	shallow = true
+[submodule "shared/yggdrasil-client-3d"]
+	path = shared/yggdrasil-client-3d
+	url = https://github.com/asdawn/yggdrasil-client-3d.git
+	shallow = true

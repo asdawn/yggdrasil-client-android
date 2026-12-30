@@ -1,24 +1,28 @@
-# 遗迹传说 · Android
+# 遗迹传说 · Android 0.1.0-beta.1
 
-横屏联机客户端，使用 Godot 4.4.1。当前为源码阶段，未编译、未签名、未在安卓设备上验证。
+横屏预设 **1366 × 768**。提供可编辑的源码、模型、贴图、音效、地图数据和导出预设。没有 APK 或签名密钥，尚未在 Android 真机验证。
 
-## 本地源码
+## 在另一台机器准备工程
 
-将以下三个仓库放在同一个父目录，已有的仓库可跳过克隆。
+需要 Git、Python 3.11 或更新版本。使用 Git 递归克隆，网页上的 Download ZIP 不会包含子模块中的素材。
 
 ```sh
-git clone https://github.com/asdawn/yggdrasil-next.git yggdrasil
-git clone https://github.com/asdawn/yggdrasil-client-3d.git
-git clone https://github.com/asdawn/yggdrasil-client-android.git
+git clone --branch v0.1.0-beta.1 --depth 1 --recurse-submodules --shallow-submodules https://github.com/asdawn/yggdrasil-client-android.git
 cd yggdrasil-client-android
-python -B tools/prepare.py --check
+python -B tools/prepare.py
 ```
 
-检查只在临时目录组合源码、验证引用与 GLB 文件头，并以六组屏幕尺寸和边距检查战斗按钮的间距与遮挡。需要查看完整工程时运行 `python -B tools/prepare.py`，读取 `local-project/project.godot`。脚本不会启动 Godot、调用 SDK 或生成 APK。若目录已存在，脚本会拒绝覆盖。
+打开 Godot 4.4.1，导入 `local-project/project.godot`。工程生成后可以将整个 `local-project` 目录复制到离线机器。需要自己导出时，在编译机配置匹配的 Godot 导出模板、JDK 和 Android SDK，使用工程的 Android 预设。签名文件请保留在本地。
+
+- 已有这个版本的 Android 仓库但缺少素材时，运行 `git submodule update --init --recursive --depth 1`，再执行准备命令。
+- `python -B tools/prepare.py --check` 只在临时目录组合并检查。普通准备命令也会检查入口、分辨率、八组触控安全区、资源引用、GLB 长度和 [SHA-256 清单](assets.sha256)，不会覆盖已有的 `local-project`。两种方式均不调用 Godot、SDK 或编译器。
+- [共享美术和客户端](shared/yggdrasil-client-3d)与[权威配置](shared/yggdrasil)由 Git 子模块固定到配套提交。仅在两个子模块都未初始化时才使用同级开发仓库。更新共用美术后，维护者核对变更，再用 `python -B tools/prepare.py --check --refresh-assets` 更新清单。
+
+## 移动端适配
 
 - [移动入口](mobile/start.gd)接入共享的登录、角色选择、背包拖放、地图和服务端判定。仅记住成功连接的游戏服地址。
-- [战斗操作](mobile/actions.gd)使用横屏 1280 × 720 逻辑坐标。按钮与触控区域同步避开屏幕边缘、法力球和下方状态栏。窗口大小变化或从后台恢复时重新计算位置。切到后台或触点取消时先取消背包拖动，再释放指针。
-- [工程适配](tools/prepare.py)从同级 3D 仓读取可运行源码、地图和美术，改用工程内资源路径。修改公共模型或协议后可重新生成，不需要手工复制整套资源。生成副本不入库。
+- [战斗操作](mobile/actions.gd)将共用的 1280 × 720 界面和触摸坐标等比缩放到 1366 × 768 横屏，其他屏幕保持比例并居中。按钮与触控区域同步避开屏幕边缘、法力球和下方状态栏。窗口大小变化或从后台恢复时重新计算位置。切到后台或触点取消时先取消背包拖动，再释放指针。
+- [工程适配](tools/prepare.py)从 3D 仓读取可运行源码、地图和美术，改用工程内资源路径。修改公共模型或协议后可重新生成，不需要手工复制整套资源。生成副本不入库。
 - [安卓预设](export_presets.cfg)为 ARM64 和 x86_64 预留，启用联网。包名暂定 `io.github.asdawn.yggdrasil`。
 
 ## 操作

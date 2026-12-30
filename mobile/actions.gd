@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-# Layout uses the shared 1280 × 720 canvas. Leave the bottom HUD, the
+# 1366 × 768 landscape scales the shared 1280 × 720 HUD. Leave the bottom HUD, the
 # party list and the minimap clear. All actions use the live PC handlers.
 const BUTTONS := [
 	[Vector2(1200, 510), 49.0, "普攻"],

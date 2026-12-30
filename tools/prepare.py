@@ -1,6 +1,8 @@
 """Prepare editable Godot source only. No engine, compiler, SDK, or signing."""
 import argparse
+import hashlib
 import json
+import struct
 import math
 from pathlib import Path
 import re
@@ -9,7 +11,15 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
-NEXT = HERE.parent / "yggdrasil-client-3d" / "next"
+SHARED = HERE / "shared"
+# A recursive clone pins both dependencies. Never mix one pinned checkout
+# with a different revision in a neighbouring development directory.
+PINNED = any((SHARED / repo / "next").is_dir() for repo in ("yggdrasil-client-3d", "yggdrasil"))
+SOURCES = SHARED if PINNED else HERE.parent
+NEXT = SOURCES / "yggdrasil-client-3d" / "next"
+WIDTH, HEIGHT = 1366, 768
+HUD_SCALE = 1.0666667  # 768 / 720, keep the logical HUD and touch coordinates together
+VERSION = "0.1.0-beta.1"
 
 
 def adapt(path, *changes):
@@ -24,6 +34,9 @@ def adapt(path, *changes):
 def mobile_paths(project):
     # Replace desktop paths only in the generated copy. Godot's resource
     # loader resolves imported models, textures and audio in a mobile PCK.
+    adapt(project/"ui/entrance.gd",
+          ('"迈锡尼    /    Beta 1         F9  减少动态  "+("开" if Comfort.reduced else "关")+"      F10  声音"',
+           '"迈锡尼    /    Android Beta 1         轻触输入账号和口令"'))
     adapt(project/"field_hud.gd",
           ('Esc · 系统菜单', '返回键 · 系统菜单'),
           ('右键查看各档数量', '长按查看各档数量'),
@@ -139,9 +152,10 @@ def mobile_paths(project):
            'load(ROOT + next + ".ogg") as AudioStreamOggVorbis'))
 
 
-def prepare(project):
-    if not (NEXT/"tools/pc3d_project.py").is_file():
-        raise SystemExit("Clone yggdrasil-client-3d and yggdrasil-next (as yggdrasil) alongside this repository")
+def prepare(project, refresh=False):
+    if not (NEXT/"tools/pc3d_project.py").is_file() or not (SOURCES/"yggdrasil/next/src/server/go.mod").is_file():
+        raise SystemExit("Missing shared source or assets. Run git submodule update --init --recursive --depth 1")
+    print("Sources:", "shared/" if PINNED else "sibling development checkouts")
     sys.path.insert(0, str(NEXT/"tools"))
     from pc3d_project import stage_models, stage_project, verify_asset
     stage_project(project)
@@ -160,6 +174,9 @@ def prepare(project):
     adapt(project/"project.godot",
           ('config/name="遗迹传说 · 迈锡尼 3D"', 'config/name="遗迹传说 · Android"'),
           ('run/main_scene="res://online.tscn"', 'run/main_scene="res://mobile/start.tscn"'),
+          ("window/size/viewport_width=1280", f"window/size/viewport_width={WIDTH}"),
+          ("window/size/viewport_height=720", f"window/size/viewport_height={HEIGHT}"),
+          ('window/stretch/aspect="keep"', f'window/stretch/aspect="keep"\nwindow/stretch/scale={HUD_SCALE}'),
           ('[display]', '''[input_devices]
 pointing/emulate_mouse_from_touch=false
 pointing/emulate_touch_from_mouse=false
@@ -168,6 +185,7 @@ pointing/emulate_touch_from_mouse=false
 window/handheld/orientation=0'''),
           ('anti_aliasing/quality/msaa_3d=2', 'anti_aliasing/quality/msaa_3d=0'))
     validate(project)
+    check_assets(project, refresh)
 
 
 def check_touch_layout(project):
@@ -187,14 +205,18 @@ def check_touch_layout(project):
             if math.hypot(x-xx, y-yy) < r+rr+8:
                 raise ValueError(f"Touch targets too close: {label}, {other}")
     # Width, height, left/top/right/bottom screen insets, in device pixels.
-    screens = [(1280, 720, 0, 0, 0, 0), (1920, 1080, 0, 0, 140, 0),
+    screens = [(1366, 768, 0, 0, 0, 0), (1366, 768, 36, 0, 80, 34),
+               (1280, 720, 0, 0, 0, 0), (1920, 1080, 0, 0, 140, 0),
                (2340, 1080, 110, 0, 0, 72), (2560, 1080, 0, 0, 140, 56),
                (2048, 1536, 0, 80, 0, 90), (1280, 720, 0, 0, 80, 175)]
     for width, height, left, top, right, bottom in screens:
-        scale = min(width/1280, height/720)
-        ox, oy = (width-1280*scale)/2, (height-720*scale)/2
-        dx = min(0, (width-right-ox)/scale - max(x+r for x, _, r, _ in circles) - margin)
-        dy = min(0, (height-bottom-oy)/scale - max(y+r for _, y, r, _ in circles) - margin)
+        fit = min(width/WIDTH, height/HEIGHT)
+        ox, oy = (width-WIDTH*fit)/2, (height-HEIGHT*fit)/2
+        scale = fit * HUD_SCALE
+        right_edge = min(width-right, width-ox)
+        bottom_edge = min(height-bottom, height-oy)
+        dx = min(0, (right_edge-ox)/scale - max(x+r for x, _, r, _ in circles) - margin)
+        dy = min(0, (bottom_edge-oy)/scale - max(y+r for _, y, r, _ in circles) - margin)
         for x, y, r, label in circles:
             px, py = ox+(x+dx)*scale, oy+(y+dy)*scale
             padding = (r+margin)*scale
@@ -230,7 +252,53 @@ def check_combat_api(project):
         raise ValueError("Update the sibling 3D client, missing combat API: " + ", ".join(missing))
 
 
+def check_display(project):
+    config = (project/"project.godot").read_text(encoding="utf-8").splitlines()
+    preset = (project/"export_presets.cfg").read_text(encoding="utf-8").splitlines()
+    required = ('run/main_scene="res://mobile/start.tscn"', f'config/version="{VERSION}"',
+                "window/size/viewport_width=1366", "window/size/viewport_height=768",
+                "window/handheld/orientation=0", 'window/stretch/mode="canvas_items"',
+                'window/stretch/aspect="keep"', f"window/stretch/scale={HUD_SCALE}",
+                "pointing/emulate_mouse_from_touch=false")
+    for line in required:
+        key = line.partition("=")[0] + "="
+        if [s for s in config if s.startswith(key)] != [line]:
+            raise ValueError(f"Expected unique Android setting: {line}")
+    if not math.isclose(HUD_SCALE, min(WIDTH/1280, HEIGHT/720), abs_tol=1e-6):
+        raise ValueError("Shared HUD does not fit the Android viewport")
+    if f'version/name="{VERSION}"' not in preset or "permissions/internet=true" not in preset:
+        raise ValueError("Invalid Android export preset")
+    print(f"OK: Android {VERSION}, {WIDTH}x{HEIGHT} landscape")
+
+
+def check_assets(project, refresh=False):
+    # Hash raw art and sound only. Text files can have different line endings
+    # on the machine preparing the project. Git pins their original sources.
+    types = {".glb", ".png", ".jpg", ".jpeg", ".webp", ".ttf", ".ogg", ".wav"}
+    paths = sorted((p for p in project.rglob("*") if p.suffix.lower() in types and p.is_file()),
+                   key=lambda p: p.relative_to(project).as_posix())
+    hashes = []
+    for path in paths:
+        with path.open("rb") as stream:
+            if path.suffix == ".glb":
+                header = stream.read(12)
+                if len(header) != 12 or struct.unpack("<4sII", header) != (b"glTF", 2, path.stat().st_size):
+                    raise ValueError(f"Invalid or truncated model: {path.name}")
+                stream.seek(0)
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        hashes.append(f"{digest}  {path.relative_to(project).as_posix()}")
+    manifest = HERE/"assets.sha256"
+    if refresh:
+        manifest.write_text("\n".join(hashes)+"\n", encoding="utf-8", newline="\n")
+    expected = manifest.read_text(encoding="utf-8").splitlines()
+    if not hashes or hashes != expected:
+        changes = sorted(set(expected).symmetric_difference(hashes))
+        raise ValueError(f"Asset mismatch. Check pinned submodules. {changes[:3]}")
+    print(f"OK: {len(hashes)} art and audio files, SHA-256")
+
+
 def validate(project):
+    check_display(project)
     check_combat_api(project)
     check_touch_layout(project)
     check_potion_layout(project)
@@ -239,6 +307,9 @@ def validate(project):
         text = (project/name).read_text(encoding="utf-8")
         if any(hint in text for hint in ("左键", "右键", "右击", "按 Esc", "Esc 菜单", "按住 Ctrl")):
             raise ValueError(f"Desktop controls in Android hints: {name}")
+    login = (project/"ui/entrance.gd").read_text(encoding="utf-8")
+    if "F9  减少动态" in login or "F10  声音" in login:
+        raise ValueError("Desktop function keys in Android login hint")
     required = {"scenes/Main.tscn", "online.gd", "mobile/start.gd", "mobile/actions.gd",
                 "maps/royalia.txt", "maps/royalia.json", "maps/encounters.json",
                 "settings/items.toml", "art/audio/royalia.ogg", "ui/entrance.gd"}
@@ -256,20 +327,20 @@ def validate(project):
     missing = sorted(name for name in required if not (project/name).is_file())
     if missing:
         raise ValueError(f"Missing references: {missing}")
-    for path in project.rglob("*.glb"):
-        with path.open("rb") as stream:
-            if stream.read(4) != b"glTF":
-                raise ValueError(f"Expected GLB, check the asset checkout: {path}")
     print(f"OK: {len(required)} references, {len(list(project.rglob('*.glb')))} models, no Android build")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Check sources in a disposable directory")
+    parser.add_argument("--refresh-assets", action="store_true",
+                        help="Maintainers only: regenerate assets.sha256 after reviewing shared art changes")
     args = parser.parse_args()
+    if args.refresh_assets and not args.check:
+        parser.error("--refresh-assets requires --check")
     if args.check:
         with tempfile.TemporaryDirectory(prefix="ygg-source-") as tmp:
-            prepare(Path(tmp))
+            prepare(Path(tmp), args.refresh_assets)
         return
     path = HERE/"local-project"
     if path.exists():
