@@ -1,46 +1,43 @@
-# 遗迹传说 · Android 0.1.0-beta.1
+# 遗迹传说 · Android Beta 4
 
-横屏预设 **1366 × 768**。提供可编辑的源码、模型、贴图、音效、地图数据和导出预设。没有 APK 或签名密钥，尚未在 Android 真机验证。
+[下载 APK](https://github.com/asdawn/yggdrasil-releases/releases/download/v0.1.0-beta.4-touch/Reliquia-Android-Beta.apk) · [游戏协议和服务端](https://github.com/asdawn/yggdrasil-next) · [3D 代码和美术](https://github.com/asdawn/yggdrasil-client-3d)
 
-## 在另一台机器准备工程
+横屏联机版支持 ARM64 和 x86_64。进入时可以修改服务器地址，成功进游戏后只保存地址。请使用独立的测试口令。世界地图会在角色进入场景时显示，直至 3D 画面准备完成。
 
-需要 Git、Python 3.11 或更新版本。使用 Git 递归克隆，网页上的 Download ZIP 不会包含子模块中的素材。
+## 触摸操作
+
+| 操作 | 手势 |
+| --- | --- |
+| 移动、对话、拾取 | 点地面、NPC、物品或掉落标签 |
+| 普攻 | 点怪持续攻击，也可点右侧普攻键 |
+| 技能与连击 | 点底部技能格选技能，长按设置连击。右侧技能键可拖动瞄准后松手，或先点再点目标。滑回按钮取消 |
+| 四格快捷物品 | 轻点使用，长按换绑。滑出原格取消 |
+| 任务、人物、背包 | 点底栏对应按钮。装备可从背包拖向身体部位，长按背包物品执行对应动作 |
+| 地图与系统 | 点小地图边缘展开。系统按钮或安卓返回键可以开关菜单。返回会优先收起键盘、瞄准和弹层 |
+
+画面使用 1280 × 720 逻辑坐标，在屏幕安全区内等比居中。刘海、系统手势区与软键盘会影响可用区域。超宽屏和平板保留边距，画面不拉伸，触摸和绘制共用同一坐标转换。地面贴图在构建时生成多级纹理，移动端单张地表贴图最长边为 1024 像素。
+
+## 从锁定的源码构建
+
+使用 Git 和 Python 3.11 或更高版本。递归克隆可取得准确版本的模型、音画、规则、地形与共享逻辑。
 
 ```sh
-git clone --branch v0.1.0-beta.1 --depth 1 --recurse-submodules --shallow-submodules https://github.com/asdawn/yggdrasil-client-android.git
+git clone --branch master --recurse-submodules --shallow-submodules https://github.com/asdawn/yggdrasil-client-android.git
 cd yggdrasil-client-android
+python -B tools/prepare.py --check
 python -B tools/prepare.py
 ```
 
-打开 Godot 4.4.1，导入 `local-project/project.godot`。工程生成后可以将整个 `local-project` 目录复制到离线机器。需要自己导出时，在编译机配置匹配的 Godot 导出模板、JDK 和 Android SDK，使用工程的 Android 预设。签名文件请保留在本地。
+按 [Godot 安卓导出指南](https://docs.godotengine.org/en/4.4/tutorials/export/exporting_for_android.html) 配置 Godot 4.4.1、匹配的导出模板、JDK 17 和 Android SDK 34。用编辑器打开 `local-project/project.godot` 并等待导入完成。要重新生成副本，先移走原有的 `local-project` 并保留需要的改动。
 
-- 已有这个版本的 Android 仓库但缺少素材时，运行 `git submodule update --init --recursive --depth 1`，再执行准备命令。
-- `python -B tools/prepare.py --check` 只在临时目录组合并检查。普通准备命令也会检查入口、分辨率、八组触控安全区、资源引用、GLB 长度和 [SHA-256 清单](assets.sha256)，不会覆盖已有的 `local-project`。两种方式均不调用 Godot、SDK 或编译器。
-- [共享美术和客户端](shared/yggdrasil-client-3d)与[权威配置](shared/yggdrasil)由 Git 子模块固定到配套提交。仅在两个子模块都未初始化时才使用同级开发仓库。更新共用美术后，维护者核对变更，再用 `python -B tools/prepare.py --check --refresh-assets` 更新清单。
+```sh
+godot --headless --path local-project --script ../tools/smoke.gd
+mkdir -p out
+godot --headless --path local-project --export-release Android ../out/Reliquia-Android-Beta.apk
+```
 
-## 移动端适配
+发布签名使用环境变量 `GODOT_ANDROID_KEYSTORE_RELEASE_PATH`、`GODOT_ANDROID_KEYSTORE_RELEASE_USER` 和 `GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD`。不要提交密钥、口令、生成的工程或 APK。签名不同的包不能直接覆盖安装。
 
-- [移动入口](mobile/start.gd)接入共享的登录、角色选择、背包拖放、地图和服务端判定。仅记住成功连接的游戏服地址。
-- [战斗操作](mobile/actions.gd)将共用的 1280 × 720 界面和触摸坐标等比缩放到 1366 × 768 横屏，其他屏幕保持比例并居中。按钮与触控区域同步避开屏幕边缘、法力球和下方状态栏。窗口大小变化或从后台恢复时重新计算位置。切到后台或触点取消时先取消背包拖动，再释放指针。
-- [工程适配](tools/prepare.py)从 3D 仓读取可运行源码、地图和美术，改用工程内资源路径。修改公共模型或协议后可重新生成，不需要手工复制整套资源。生成副本不入库。
-- [安卓预设](export_presets.cfg)为 ARM64 和 x86_64 预留，启用联网。包名暂定 `io.github.asdawn.yggdrasil`。
+## 回归检查
 
-## 操作
-
-| 手势 | 动作 |
-| --- | --- |
-| 点地面、怪物、掉落、NPC | 走位、普通攻击、拾取、对话 |
-| 普攻 | 按当前目标和共享战斗规则出手 |
-| 点下方技能格 | 将学会的技能绑定到右侧技能键 |
-| 从技能键拖到怪物或空地 | 拖动瞄准，松手施放。也可先轻触技能键，再按住目标调整。滑回技能键、松在界面上、切换角色或地图、等待 6 秒均会取消 |
-| 交互 | 使用附近可交互对象 |
-| 轻触红药或蓝药 | 松手时按当前缺口选药。手指滑出快捷格、切换角色或离开地图会取消 |
-| 长按红药或蓝药 420 毫秒 | 展开小、中、大三档，查看数量和预计回复量。点可用的一行使用一瓶，点面板外或按返回键收起 |
-| 拖动物品 | 沿用共享背包和装备界面的拖放规则 |
-| 安卓返回 | 优先取消触控、拖放、键盘、技能瞄准或选药，再开关系统菜单 |
-
-拉丝媞雅拉 20 级学会穿步，绑定第二格。支持点地穿步的服务器上，在野外拖动技能键，瞄准 3.8 格内的空地时可以预览金色箭头，松手后由服务端判定落点和命中。选敌则在原地攻击。空穿不增加熟练度。
-
-30 级后，野外回锋命中可在半秒内招架普通怪或精英的一次直击。80 级后，在支持星钉的服务器上点地穿步，起点会留下 5 秒的冰蓝圆环，第五格显示倒计时。选第五格后技能键显示「返身」。等共享冷却结束，拖到空地松手可返回星钉附近，拖到怪物上松手则原地攻击，命中获得护盾。星钉过期或被替换会取消本次返身瞄准。实际落点由服务器判定。
-
-联机时在登录页填写手机可访问的游戏服地址与端口，例如 `游戏服域名:54321`。只连接游戏服务端，数据库连接参数保留在服务端。下一阶段需要实机检查异形屏、虚拟键盘、触控和 GPU 内存。
+`tools/prepare.py --check` 复核原始美术与音频的 SHA-256、模型头、共享数据与资源路径。确认共享资源变更后可用 `--check --refresh-assets` 更新清单。`tools/smoke.gd` 实际注入触摸，覆盖登录输入、注册切换、世界地图过渡、系统与任务面板、人物装备、快捷物品、技能选择、普攻和点地移动。测试采用本机回环连接，不需要正式账号。

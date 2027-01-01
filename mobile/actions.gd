@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-# 1366 × 768 landscape scales the shared 1280 × 720 HUD. Leave the bottom HUD, the
+# All controls use the same fitted landscape viewport. Leave the bottom HUD, the
 # party list and the minimap clear. All actions use the live PC handlers.
 const BUTTONS := [
 	[Vector2(1200, 510), 49.0, "普攻"],
@@ -33,22 +33,8 @@ func setup(owner_game) -> void:
 
 func layout_buttons() -> void:
 	reset()
-	# Safe-area pixels include any black bars. Work in the same logical
-	# coordinates as the mouse hit tests and translate the entire cluster.
-	var viewport := get_viewport()
-	var bounds := viewport.get_visible_rect()
-	var pixels := Rect2(DisplayServer.get_display_safe_area())
-	if pixels.has_area():
-		var logical := viewport.get_screen_transform().affine_inverse() * pixels
-		var clipped := bounds.intersection(logical)
-		if clipped.has_area():
-			bounds = clipped
-	var corner := Vector2.ZERO
-	for button in BUTTONS:
-		var center: Vector2 = button[0]
-		var radius: float = button[1]
-		corner = corner.max(center + Vector2.ONE * radius)
-	paint.position = (bounds.end - corner - Vector2.ONE * SAFE_MARGIN).min(Vector2.ZERO)
+	# The container maps the entire canvas into the safe area.
+	paint.position = Vector2.ZERO
 
 func world_key() -> Array:
 	# A portal or a change of floor can keep the same character session.
@@ -60,7 +46,8 @@ func world_key() -> Array:
 
 func refresh() -> void:
 	var allowed: bool = (game.active and game.shell.hp > 0 and not game.journey.modal()
-			and not game.view.wardrobe.panel.visible and not game.journey.hud.picker.visible)
+			and not game.view.wardrobe.panel.visible and not game.journey.hud.picker.visible
+			and not game.journey.hud.belt.pick.visible and not game.journey.hud.choices.visible)
 	if not allowed or (armed and (Time.get_ticks_msec() >= expires
 			or world_key() != aim_world or game.shell.field_mouse.bound != aim_slot)):
 		reset()

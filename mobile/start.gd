@@ -5,30 +5,39 @@ extends "res://online.gd"
 # the original touch through as a second tap, including on the login page.
 const MobileActions = preload("res://mobile/actions.gd")
 const SERVER_FILE := "user://mobile_server.cfg"
-const POTION_HOLD_MS := 420
+const HOLD_MS := 420
 var mobile_actions := MobileActions.new()
 var touch_id := -1
+var gesture_epoch := 0
+var loading := preload("res://mobile/loading.gd").new()
 var button_held := MOUSE_BUTTON_NONE
 var last_touch := Vector2.ZERO
 var last_address := ""
-var potion_title := ""
-var potion_since := 0
-var potion_world: Array = []
+var quick_title := ""
+var quick_since := 0
+var quick_world: Array = []
 var skill_touch := false
 var aim_started := false
+var bag_press := -1
+var bag_origin := Vector2.ZERO
+var pressed_bag: WeakRef
+var bag_item := -1
 
 func _ready() -> void:
 	super()
 	if shell == null:
 		return
 	get_tree().quit_on_go_back = false
+	# Poll the pending join before deciding which scene to display.
+	shell.process_priority = process_priority - 1
+	add_child(loading)
 	add_child(mobile_actions)
 	mobile_actions.setup(self)
 	var prefs := ConfigFile.new()
 	if prefs.load(SERVER_FILE) == OK:
 		last_address = str(prefs.get_value("network", "server", ""))
 	if shell.host_edit.text == shell.DEFAULT_SERVER:
-		shell.host_edit.text = last_address
+		shell.host_edit.text = last_address if last_address != "" else ProjectSettings.get_setting("application/config/game_server", "")
 	shell.host_edit.placeholder_text = "游戏服 IP 或域名:54321"
 	shell.host_edit.virtual_keyboard_enabled = true
 
@@ -36,10 +45,11 @@ func _process(delta: float) -> void:
 	super(delta)
 	if shell == null:
 		return
-	if not potion_title.is_empty():
-		update_potion(last_touch, false)
+	loading.update_scene(self)
+	if not quick_title.is_empty():
+		update_quick(last_touch, false)
 	if not active:
-		journey.hud.picker.hide()
+		journey.hud.collapse()
 	mobile_actions.refresh()
 	# Persist only the address of a successfully entered world.
 	if active and shell.session_host != "" and shell.session_host != last_address:
@@ -48,12 +58,24 @@ func _process(delta: float) -> void:
 		prefs.set_value("network", "server", last_address)
 		prefs.save(SERVER_FILE)
 
+func cancel_gesture() -> void:
+	gesture_epoch += 1
+	if touch_id >= 0:
+		release_pointer(last_touch, true)
+	mobile_actions.reset()
+
 func _notification(what: int) -> void:
+	if not is_node_ready() or shell == null:
+		return
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if loading.visible:
+			if shell.live_cid and not active:
+				shell._on_leave()
+			return
 		if touch_id >= 0:
 			release_pointer(last_touch, true)
 			mobile_actions.reset()
-			journey.hud.picker.hide()
+			journey.hud.collapse()
 			return
 		var focus := get_viewport().gui_get_focus_owner()
 		if focus is LineEdit:
@@ -61,17 +83,16 @@ func _notification(what: int) -> void:
 			DisplayServer.virtual_keyboard_hide()
 		elif mobile_actions.armed:
 			mobile_actions.reset()
-		elif active and journey.hud.picker.visible:
-			journey.hud.picker.hide()
+		elif active and (journey.hud.picker.visible or journey.hud.belt.pick.visible or journey.hud.choices.visible):
+			journey.hud.collapse()
 		elif active:
 			journey.open_system()
 		else:
 			send_key(KEY_ESCAPE)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		if touch_id >= 0:
-			release_pointer(last_touch, true)
+		cancel_gesture()
 		if active:
-			journey.hud.picker.hide()
+			journey.hud.collapse()
 		mobile_actions.reset()
 	elif what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		if is_node_ready() and mobile_actions.is_inside_tree():
@@ -84,9 +105,10 @@ func send_key(code: Key) -> void:
 		key.pressed = down
 		get_viewport().push_input(key, true)
 
-func _input(event: InputEvent) -> void:
+func handle_touch(event: InputEvent, epoch: int) -> void:
+	if epoch != gesture_epoch or loading.visible:
+		return
 	if event is InputEventScreenTouch:
-		get_viewport().set_input_as_handled()
 		if event.index == touch_id and (event.canceled or not event.pressed):
 			release_pointer(event.position, event.canceled)
 		elif event.pressed and not event.canceled and touch_id < 0:
@@ -94,7 +116,7 @@ func _input(event: InputEvent) -> void:
 				return
 			touch_id = event.index
 			last_touch = event.position
-			if active and begin_potion(event.position):
+			if active and begin_quick(event.position):
 				return
 			if mobile_actions.press(event.position):
 				skill_touch = mobile_actions.armed
@@ -108,67 +130,87 @@ func _input(event: InputEvent) -> void:
 			button_held = MOUSE_BUTTON_LEFT
 			move_pointer(event.position, false)
 			click_pointer(event.position, true, false)
+			var control := get_viewport().gui_get_hovered_control()
+			if is_instance_valid(control) and control.get_script() == preload("res://ui/satchel.gd") and control.items.has(control.hover):
+				bag_press = Time.get_ticks_msec()
+				bag_origin = event.position
+				pressed_bag = weakref(control)
+				bag_item = control.hover
 		return
 	if event is InputEventScreenDrag:
-		get_viewport().set_input_as_handled()
 		if event.index == touch_id:
 			if skill_touch:
 				last_touch = event.position
 				if mobile_actions.button_at(last_touch) != "技能":
 					aim_started = true
 				mobile_actions.preview(last_touch)
-			elif not potion_title.is_empty():
+			elif not quick_title.is_empty():
 				last_touch = event.position
-				update_potion(last_touch, false)
+				update_quick(last_touch, false)
 			elif button_held != MOUSE_BUTTON_NONE:
+				if event.position.distance_to(bag_origin) > 8:
+					bag_press = -1
 				move_pointer(event.position, true)
+		return
+
+func _input(event: InputEvent) -> void:
+	if loading.visible and event is InputEventFromWindow:
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		get_viewport().set_input_as_handled()
+		handle_touch.call_deferred(event, gesture_epoch)
 		return
 	super(event)
 
-# A shortcut tap is committed on release. Never synthesize mouse-down first:
-# the shared HUD consumes a bottle immediately on mouse-down.
-func potion_at(point: Vector2) -> String:
+# Defer the entire belt gesture so a long press never spends an item.
+func quick_at(point: Vector2) -> String:
 	if not active or journey.modal() or view.wardrobe.panel.visible or journey.hud.blocked:
 		return ""
-	for title in ["生命药", "法力药"]:
-		var tile: Control = journey.hud.controls[title]
+	var bar = journey.hud
+	if bar.strip.is_visible_in_tree() and bar.strip.get_global_rect().has_point(point):
+		return "技能栏"
+	for title in bar.Belt.KEYS:
+		var tile: Control = bar.controls[title]
 		if tile.is_visible_in_tree() and tile.get_global_rect().has_point(point):
 			return title
 	return ""
 
-func begin_potion(point: Vector2) -> bool:
-	var title := potion_at(point)
+func begin_quick(point: Vector2) -> bool:
+	var title := quick_at(point)
 	if title.is_empty():
-		var picker := journey.hud.picker
-		if picker.is_visible_in_tree() and not picker.get_global_rect().has_point(point):
-			picker.hide()
-			return true # Closing the picker must not attack or walk.
-		return false # Picker rows use the normal shared GUI hit test.
+		return false
 	mobile_actions.reset()
 	if shell.hp > 0 and not shell.collecting_people:
-		potion_title = title
-		potion_since = Time.get_ticks_msec()
-		potion_world = mobile_actions.world_key()
+		quick_title = title
+		quick_since = Time.get_ticks_msec()
+		quick_world = mobile_actions.world_key()
 	return true
 
-func update_potion(point: Vector2, released: bool) -> void:
-	if potion_at(point) != potion_title or shell.hp <= 0 or shell.collecting_people \
-			or mobile_actions.world_key() != potion_world:
-		potion_title = ""
+func update_quick(point: Vector2, released: bool) -> void:
+	if quick_at(point) != quick_title or shell.hp <= 0 or shell.collecting_people or mobile_actions.world_key() != quick_world:
+		quick_title = ""
 		return
-	var held := Time.get_ticks_msec() - potion_since >= POTION_HOLD_MS
+	var held := Time.get_ticks_msec() - quick_since >= HOLD_MS
 	if not held and not released:
 		return
-	var title := potion_title
-	potion_title = ""
-	if held:
-		journey.hud.picker.toggle(1 if title == "生命药" else 2)
-	else:
-		journey.hud.picker.hide()
-		journey.menu(title)
+	quick_title = ""
+	button_held = MOUSE_BUTTON_RIGHT if held else MOUSE_BUTTON_LEFT
+	move_pointer(point, false)
+	click_pointer(point, true, false)
+	click_pointer(point, false, false)
+	button_held = MOUSE_BUTTON_NONE
 
 func held_mask() -> MouseButtonMask:
 	return MOUSE_BUTTON_MASK_RIGHT if button_held == MOUSE_BUTTON_RIGHT else MOUSE_BUTTON_MASK_LEFT
+
+# An attached SubViewport cannot update the hovered control on its own.
+# Route pointer events through the outer window, including the letterbox
+# offset, so the engine resolves hover, button activation and drag targets.
+func route_pointer(event: InputEventMouse) -> void:
+	var display := get_viewport().get_parent() as SubViewportContainer
+	var transform := display.get_global_transform_with_canvas()
+	get_tree().root.push_input(event.xformed_by(transform), true)
 
 func move_pointer(point: Vector2, dragging: bool) -> void:
 	var motion := InputEventMouseMotion.new()
@@ -178,7 +220,7 @@ func move_pointer(point: Vector2, dragging: bool) -> void:
 	if dragging:
 		motion.button_mask = held_mask()
 	last_touch = point
-	get_viewport().push_input(motion, true)
+	route_pointer(motion)
 
 func click_pointer(point: Vector2, down: bool, cancelled: bool) -> void:
 	var mouse := InputEventMouseButton.new()
@@ -189,7 +231,7 @@ func click_pointer(point: Vector2, down: bool, cancelled: bool) -> void:
 	mouse.global_position = point
 	mouse.pressed = down
 	mouse.canceled = cancelled
-	get_viewport().push_input(mouse, true)
+	route_pointer(mouse)
 
 func release_pointer(point: Vector2, cancelled: bool) -> void:
 	if skill_touch:
@@ -211,14 +253,23 @@ func release_pointer(point: Vector2, cancelled: bool) -> void:
 		touch_id = -1
 		return
 	if cancelled:
-		potion_title = ""
-	elif not potion_title.is_empty():
-		update_potion(point, true)
+		quick_title = ""
+	elif not quick_title.is_empty():
+		update_quick(point, true)
 	# Cancel the GUI drag before sending mouse-up. A background transition
 	# must not equip an item over the last slot touched by the player.
 	if cancelled and get_viewport().gui_is_dragging():
 		get_viewport().gui_cancel_drag()
 	if button_held != MOUSE_BUTTON_NONE:
+		if cancelled:
+			move_pointer(Vector2(-64,-64), true)
+			point = Vector2(-64,-64)
+		var bag = pressed_bag.get_ref() if pressed_bag else null
+		var activate := not cancelled and bag_press >= 0 and Time.get_ticks_msec() - bag_press >= HOLD_MS and point.distance_to(bag_origin) <= 8 and not get_viewport().gui_is_dragging()
+		bag_press = -1
+		pressed_bag = null
 		click_pointer(point, false, cancelled)
+		if activate and is_instance_valid(bag) and bag.is_visible_in_tree() and bag == get_viewport().gui_get_hovered_control() and bag.hover == bag_item and bag.selected == bag_item and not bag.storing():
+			bag.activate()
 	touch_id = -1
 	button_held = MOUSE_BUTTON_NONE
