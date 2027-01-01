@@ -21,6 +21,7 @@ var aim_started := false
 var bag_press := -1
 var bag_origin := Vector2.ZERO
 var pressed_bag: WeakRef
+var drag_started := false
 var bag_item := -1
 
 func _ready() -> void:
@@ -110,11 +111,15 @@ func handle_touch(event: InputEvent, epoch: int) -> void:
 		return
 	if event is InputEventScreenTouch:
 		if event.index == touch_id and (event.canceled or not event.pressed):
+			# Android can coalesce every move before the release into one event.
+			if not event.canceled and button_held==MOUSE_BUTTON_LEFT and last_touch!=event.position:
+				drag_pointer(event.position)
 			release_pointer(event.position, event.canceled)
 		elif event.pressed and not event.canceled and touch_id < 0:
 			if not get_viewport().get_visible_rect().has_point(event.position):
 				return
 			touch_id = event.index
+			drag_started=false
 			last_touch = event.position
 			if active and begin_quick(event.position):
 				return
@@ -148,10 +153,17 @@ func handle_touch(event: InputEvent, epoch: int) -> void:
 				last_touch = event.position
 				update_quick(last_touch, false)
 			elif button_held != MOUSE_BUTTON_NONE:
-				if event.position.distance_to(bag_origin) > 8:
-					bag_press = -1
-				move_pointer(event.position, true)
-		return
+				drag_pointer(event.position)
+
+func drag_pointer(point: Vector2) -> void:
+	if point.distance_to(bag_origin)>8:
+		bag_press=-1
+	# Give the GUI a motion near the original slot to start dragging,
+	# then a distinct motion at the destination for its drop hit-test.
+	if not drag_started and point.distance_to(last_touch)>12.:
+		drag_started=true
+		move_pointer(last_touch.move_toward(point,11.),true)
+	move_pointer(point,true)
 
 func _input(event: InputEvent) -> void:
 	if loading.visible and event is InputEventFromWindow:
@@ -233,6 +245,27 @@ func click_pointer(point: Vector2, down: bool, cancelled: bool) -> void:
 	mouse.canceled = cancelled
 	route_pointer(mouse)
 
+# A SubViewport can lose the GUI drop on synthetic mouse-up. Resolve the
+# hovered inventory target while the drag payload is still available, then
+# end the engine drag first so the synthetic release cannot submit it twice.
+func finish_inventory_drag(point: Vector2) -> void:
+	var viewport:=get_viewport()
+	if not viewport.gui_is_dragging():
+		return
+	var data=viewport.gui_get_drag_data()
+	if not data is Dictionary or not data.has("inventory"):
+		return
+	var target:=viewport.gui_get_hovered_control()
+	viewport.gui_cancel_drag()
+	while is_instance_valid(target):
+		var local:=target.get_global_transform_with_canvas().affine_inverse()*point
+		if target.is_visible_in_tree() and Rect2(Vector2.ZERO,target.size).has_point(local) and target.has_method("_can_drop_data") and target._can_drop_data(local,data):
+			target._drop_data(local,data)
+			return
+		if target.mouse_filter==Control.MOUSE_FILTER_STOP:
+			break
+		target=target.get_parent_control()
+
 func release_pointer(point: Vector2, cancelled: bool) -> void:
 	if skill_touch:
 		skill_touch = false
@@ -265,9 +298,11 @@ func release_pointer(point: Vector2, cancelled: bool) -> void:
 			move_pointer(Vector2(-64,-64), true)
 			point = Vector2(-64,-64)
 		var bag = pressed_bag.get_ref() if pressed_bag else null
-		var activate := not cancelled and bag_press >= 0 and Time.get_ticks_msec() - bag_press >= HOLD_MS and point.distance_to(bag_origin) <= 8 and not get_viewport().gui_is_dragging()
+		var activate := not cancelled and not drag_started and bag_press >= 0 and Time.get_ticks_msec() - bag_press >= HOLD_MS and point.distance_to(bag_origin) <= 8 and not get_viewport().gui_is_dragging()
 		bag_press = -1
 		pressed_bag = null
+		if not cancelled:
+			finish_inventory_drag(point)
 		click_pointer(point, false, cancelled)
 		if activate and is_instance_valid(bag) and bag.is_visible_in_tree() and bag == get_viewport().gui_get_hovered_control() and bag.hover == bag_item and bag.selected == bag_item and not bag.storing():
 			bag.activate()
