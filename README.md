@@ -1,6 +1,6 @@
 # 遗迹传说 · Android Beta 5
 
-本轮源码已同步按种族和职业设计的中世纪常服、可独立穿脱的上装与下装、怪物模型和装备状态。下方已发布的 APK 属于 Beta 4。遥控器操作请使用[电视版](https://github.com/asdawn/yggdrasil-client-atv)。
+本轮源码已同步按种族和职业设计的中世纪常服、76 套可独立混穿的分职业战装、怪物模型和装备状态。下方已发布的 APK 属于 Beta 4。遥控器操作请使用[电视版](https://github.com/asdawn/yggdrasil-client-atv)。
 
 [下载 APK](https://github.com/asdawn/yggdrasil-releases/releases/download/v0.1.0-beta.4-touch/Reliquia-Android-Beta.apk) · [游戏协议和服务端](https://github.com/asdawn/yggdrasil-next) · [3D 代码和美术](https://github.com/asdawn/yggdrasil-client-3d)
 
