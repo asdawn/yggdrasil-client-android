@@ -18,7 +18,7 @@ PINNED = any((SHARED / repo / "next").is_dir() for repo in ("yggdrasil-client-3d
 SOURCES = SHARED if PINNED else HERE.parent
 NEXT = SOURCES / "yggdrasil-client-3d" / "next"
 WIDTH, HEIGHT = 1280, 720
-VERSION = "0.1.0-beta.4-touch"
+VERSION = "0.1.0-beta.5-touch"
 
 
 def adapt(path, *changes):
@@ -94,8 +94,8 @@ def mobile_paths(project):
     # Replace desktop paths only in the generated copy. Godot's resource
     # loader resolves imported models, textures and audio in a mobile PCK.
     adapt(project/"ui/entrance.gd",
-          ('"迈锡尼    /    Beta 4 · 图志     F9  减少动态  "+("开" if Comfort.reduced else "关")+"      F10  声音"',
-           '"遗迹传说    /    Android Beta 4     轻触输入账号和口令"'))
+          ('"迈锡尼    /    Beta 5 · 英灵     F9  减少动态  "+("开" if Comfort.reduced else "关")+"      F10  声音"',
+           '"遗迹传说    /    Android Beta 5     轻触输入账号和口令"'))
     adapt(project/"online.gd", ('FileAccess.file_exists("res://scenes/Main.tscn")',
                                'ResourceLoader.exists("res://scenes/Main.tscn")'))
     adapt(project/"assets/wardrobe.gd", ('FileAccess.file_exists("res://ui/item_art.gd")',
@@ -139,7 +139,7 @@ def mobile_paths(project):
         for old, new in hints:
             text = text.replace(old, new)
         path.write_text(text, encoding="utf-8", newline="\n")
-    for item in ("assets/library.gd", "assets/catalog.json", "assets/actors.json",
+    for item in ("assets/library.gd", "assets/attire_view.gd", "assets/catalog.json", "assets/actors.json",
                  "soundscape.gd", "lab/lion_road_view.gd", "verify.gd"):
         path = project / item
         text = path.read_text(encoding="utf-8").replace("res://../../", "res://")
